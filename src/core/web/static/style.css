@@ -1949,6 +1949,7 @@ dialog.overlay-dialog { width: min(96vw, 66rem); }
 .ov-tabs { display: flex; gap: 0.3rem; margin-bottom: 0.4rem; }
 .ov-tabs button { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 999px; color: inherit; padding: 0.15rem 0.7rem; cursor: pointer; font-size: 0.8rem; }
 .ov-tabs button.on { border-color: var(--accent); color: var(--accent); }
+.ov-props > * { flex-shrink: 0; }  /* 縦に並べた中身が、収まりきらないとき、スタンプの一覧などが高さ0に縮まないように */
 .ov-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.2rem, 1fr)); gap: 0.3rem; max-height: 11rem; overflow: auto; margin-bottom: 0.4rem; }
 .ov-stamp { aspect-ratio: 1; padding: 0.2rem; background: repeating-conic-gradient(#555 0% 25%, #777 0% 50%) 0 0 / 12px 12px; border: 2px solid transparent; border-radius: var(--radius-sm); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .ov-stamp.on { border-color: var(--accent); }
