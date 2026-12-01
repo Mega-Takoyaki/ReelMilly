@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -108,11 +109,23 @@ def create_app(config: Config) -> Flask:
         storage.apply_override(config, conn)  # 設定画面で変えたストレージの場所を、このリクエストにも反映する
         return conn
 
+    storage_cache: dict = {}
+
     def storage_status():
-        """このリクエストでのストレージの状態(リクエスト内では1回だけ調べる)。"""
+        """このリクエストでのストレージの状態(リクエスト内では1回だけ調べる)。
+
+        調べるには、全作品のファイルの有無を確かめるため、作品が数千件あると数秒かかる。使える状態のときだけ、
+        1分ほどの間は、前の結果を使う(使えないときは、毎回調べ直して、直ったらすぐ分かるようにする)。
+        """
         if "storage_status" not in g:
             conn = get_conn()
-            g.storage_status = storage.check(config, conn)
+            cached = storage_cache.get("v")
+            job = storage.current_job(conn)
+            if cached and cached[1] == str(config.paths.root) and time.monotonic() - cached[0] < 60 and not (job and job.get("state") == "running"):
+                g.storage_status = cached[2]
+            else:
+                g.storage_status = storage.check(config, conn)
+                storage_cache["v"] = (time.monotonic(), str(config.paths.root), g.storage_status) if g.storage_status.available else None
             conn.close()
         return g.storage_status
 
