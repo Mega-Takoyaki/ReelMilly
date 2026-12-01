@@ -40,6 +40,7 @@ SORT_LABELS = [
     ("name_desc", "ファイル名（Z→A）"),
     ("pixels_desc", "画像サイズ（大きい順）"),
     ("pixels_asc", "画像サイズ（小さい順）"),
+    ("random", "ランダム（選ぶたびに入れ替え）"),
 ]
 GRID_PAGE_SIZE = 200  # 一覧・ごみ箱で、1回に読み込む件数(下へスクロールすると続きを読み込む)
 ALLOWED_UPLOAD_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
@@ -165,6 +166,12 @@ def create_app(config: Config) -> Flask:
         illustration_mode = request.args.get("illustration") if request.args.get("illustration") in ("show", "only") else "hide"
         q = (request.args.get("q") or "").strip()
         sort = request.args.get("sort") if request.args.get("sort") in db.SORTS else "created_desc"
+        seed = request.args.get("seed", type=int)
+        if sort == "random" and seed is None and request.args.get("partial") != "cards":
+            # ランダム順は、続きの読み込みでも順番が変わらないよう、シードをURLに持たせる(無ければ、いま決めて付け直す)
+            args = request.args.to_dict(flat=False)
+            args["seed"] = [secrets.randbelow(2**31)]
+            return redirect(url_for("index", **args))
         flat = request.args.get("flat") == "1"  # フラット表示(フォルダの中身も、すべて並べる)
         active_filters = bool(
             broken_mode != "hide" or hidden_mode != "hide" or illustration_mode != "hide" or kind_sel or ext_sel or status_sel or rating_sel or auto_sel or plan_sel or tag_sel or folder_sel or confirmed_sel or post_sel or q
@@ -175,6 +182,7 @@ def create_app(config: Config) -> Flask:
 
         list_args = dict(
             sort=sort,
+            seed=seed or 0,
             no_folder=folder_top,
             status=status_sel,
             content_rating=rating_sel,

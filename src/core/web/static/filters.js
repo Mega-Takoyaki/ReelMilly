@@ -86,6 +86,10 @@
     });
   }
 
+  // ランダム順: 同じシードなら、続きを読み込んでも順番が変わらない。選び直す・シャッフルで、新しくする
+  const newSeed = () => Math.floor(Math.random() * 2147483647);
+  let seed = Number(new URLSearchParams(location.search).get("seed")) || newSeed();
+
   function queryString() {
     const params = new URLSearchParams();
     new FormData(form).forEach((value, key) => {
@@ -97,6 +101,7 @@
     });
     const sortSelect = document.querySelector('select[name="sort"][form="filter-form"]');
     if (sortSelect && sortSelect.value === sortSelect.dataset.default) params.delete("sort");
+    if (sortSelect && sortSelect.value === "random") params.set("seed", String(seed));
     return params.toString();
   }
 
@@ -135,7 +140,13 @@
   });
   // 一覧の上のバー(並び順・フォルダ/フラット)は、form属性でこのフォームに属している(フォームの外にあるので、documentで受ける)
   document.addEventListener("change", (e) => {
+    if (e.target.matches('select[name="sort"][form="filter-form"]') && e.target.value === "random") seed = newSeed();
     if (e.target.matches('[form="filter-form"]')) apply();
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#shuffle-btn")) return;
+    seed = newSeed();
+    apply();
   });
   form.addEventListener("input", (e) => {
     if (e.target.matches('input[type="search"]')) {

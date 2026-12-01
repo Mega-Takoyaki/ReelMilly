@@ -187,6 +187,7 @@
         <option value="{{ value }}" {% if value == sort %}selected{% endif %}>{{ text }}</option>
         {% endfor %}
       </select>
+      {% if sort == 'random' %}<button type="button" id="shuffle-btn" class="btn-ghost-inline" data-tip="いまの順番を捨てて、ランダムに入れ替えます">シャッフル</button>{% endif %}
     </label>
     <label class="full-toggle" title="オフ: フォルダ表示（フォルダを最上部に並べ、フォルダに入っていない作品を出します）／ オン: フラット表示（フォルダの中身も、すべて並べます）。検索・絞り込み中は、どちらも該当する作品をそのまま出します">
       <span class="ft-label ft-compact">フォルダ</span>

@@ -438,6 +438,25 @@ def test_illustrations_are_hidden_by_default_but_still_get_ai_processing(tmp_pat
     assert ids(illustration="only", broken="only") == ["art"]
 
 
+def test_random_sort_is_stable_per_seed_and_changes_with_seed(tmp_path):
+    conn = db.get_connection(tmp_path / "t.db")
+    db.init_db(conn)
+    names = [f"a{i:02d}" for i in range(30)]
+    for n in names:
+        db.insert_asset(conn, _make_asset(n))
+    order = lambda seed, **kw: [x["id"] for x in db.list_assets(conn, sort="random", seed=seed, **kw)]
+
+    assert order(1) == order(1)  # 同じシードは、同じ順
+    assert sorted(order(1)) == sorted(names)
+    assert order(1) != order(2)  # シードを変えると、順番が変わる
+    assert order(1) != sorted(names, reverse=True) and order(1) != sorted(names)
+    # ページを送っても、重ならず、抜けない
+    page1 = order(7, limit=10, offset=0)
+    page2 = order(7, limit=10, offset=10)
+    page3 = order(7, limit=10, offset=20)
+    assert sorted(page1 + page2 + page3) == sorted(names)
+
+
 def test_init_db_upgrades_an_old_database_without_new_columns(tmp_path):
     """旧バージョンのDB(後から足した列が無い)でも、起動(init_db)で壊れず、列・テーブルが足される。
 

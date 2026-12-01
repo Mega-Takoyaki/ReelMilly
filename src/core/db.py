@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import zlib
 from pathlib import Path
 
 _SCHEMA_PATH = Path(__file__).parent / "schema.sql"
@@ -13,7 +14,13 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, timeout=30)  # 別プロセス(ワーカー)の書き込み中でも、少し待つ
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
+    conn.create_function("shuffle_key", 2, _shuffle_key, deterministic=True)  # ランダム順(一覧)用
     return conn
+
+
+def _shuffle_key(asset_id, seed) -> int:
+    """ランダム順の並べ替えキー。同じシードなら、いつも同じ順(ページを送っても、順番が変わらない)。"""
+    return zlib.crc32(f"{seed}:{asset_id}".encode("utf-8"))
 
 
 def init_db(conn: sqlite3.Connection) -> None:
@@ -175,6 +182,7 @@ SORTS = {
     "name_desc": "lower(coalesce(assets.original_name, assets.id)) DESC",
     "pixels_desc": "coalesce(assets.width, 0) * coalesce(assets.height, 0) DESC",
     "pixels_asc": "coalesce(assets.width, 0) * coalesce(assets.height, 0) ASC",
+    "random": "shuffle_key(assets.id, :seed)",  # シード(`seed`)ごとに決まる順。選び直す(シャッフル)と変わる
 }
 
 
@@ -203,6 +211,7 @@ def list_assets(
     trashed: bool = False,
     no_folder: bool = False,
     sort: str | None = None,
+    seed: int = 0,
     order: str = "desc",
     limit: int = 50,
     offset: int = 0,
@@ -397,6 +406,8 @@ def list_assets(
     query += f" ORDER BY {order_by}, assets.id DESC LIMIT :limit OFFSET :offset"
     params["limit"] = limit
     params["offset"] = offset
+    if sort == "random":
+        params["seed"] = seed
 
     rows = conn.execute(query, params).fetchall()
     return [dict(row) for row in rows]

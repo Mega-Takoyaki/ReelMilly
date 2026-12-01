@@ -1170,6 +1170,17 @@ def test_broken_flag_ui_filter_and_posting_exclusion(app_and_conn):
     assert has(client.get("/").get_data(as_text=True)) and db.get_asset(conn, "a1")["is_broken"] == 0
 
 
+def test_random_sort_gets_a_seed_and_shows_shuffle_button(app_and_conn):
+    app, _ = app_and_conn
+    client = app.test_client()
+    res = client.get("/?sort=random")
+    assert res.status_code == 302 and "seed=" in res.headers["Location"]  # シード無しは、付けて開き直す
+    page = client.get(res.headers["Location"])
+    assert page.status_code == 200 and 'id="shuffle-btn"' in page.get_data(as_text=True)
+    assert 'id="shuffle-btn"' not in client.get("/").get_data(as_text=True)
+    assert client.get("/?sort=random&seed=5&partial=cards").status_code == 200  # 続きの読み込みは、そのまま
+
+
 def test_illustration_flag_ui_filter(app_and_conn):
     app, conn = app_and_conn
     client = app.test_client()
