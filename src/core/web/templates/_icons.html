@@ -24,6 +24,13 @@
 {%- endif -%}
 {%- endmacro %}
 
+{# イラストの印。表示モード(含める/のみ)のときだけ一覧に出る #}
+{% macro illustration_chip(asset) -%}
+{%- if asset.is_illustration -%}
+<span class="chip chip-illustration" data-tip="イラスト: 既定の一覧・自動投稿の対象から外れています（フィルタの「画風」で見られます）">絵</span>
+{%- endif -%}
+{%- endmacro %}
+
 {# 非表示の印。表示モード(含める/のみ)のときだけ一覧に出る #}
 {% macro hidden_chip(asset) -%}
 {%- if asset.is_hidden -%}

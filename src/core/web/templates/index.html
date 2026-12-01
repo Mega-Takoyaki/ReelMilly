@@ -13,7 +13,7 @@
     } catch (e) { /* 保存できない環境では、これまでどおり(覚えない) */ }
   })();
 </script>
-{% from "_icons.html" import type_chip, rating_chip, status_dot, post_marks, noplan_chip, wm_chip, broken_chip, hidden_chip %}
+{% from "_icons.html" import type_chip, rating_chip, status_dot, post_marks, noplan_chip, wm_chip, broken_chip, hidden_chip, illustration_chip %}
 {# 絞り込みの部品。項目内はOR。チェックを入れるとその場で一覧に反映される(filters.js) #}
 
 {# チェックの並び1つ分。groupは、選択中の条件を表すチップの見出しにも使う #}
@@ -135,6 +135,19 @@
             <label><input type="radio" name="broken" value="hide" data-default="hide" data-group="破綻画像" {% if broken_mode == 'hide' %}checked{% endif %}> 表示しない（既定）</label>
             <label><input type="radio" name="broken" value="show" data-default="hide" data-group="破綻画像" {% if broken_mode == 'show' %}checked{% endif %}> 含めて表示する</label>
             <label><input type="radio" name="broken" value="only" data-default="hide" data-group="破綻画像" {% if broken_mode == 'only' %}checked{% endif %}> 破綻画像だけ表示する</label>
+          </div>
+        </div>
+      </details>
+    </div>
+    <div class="ms">
+      <details>
+        <summary>画風（イラスト）<span class="ms-count" id="illustration-badge" {% if illustration_mode == 'hide' %}hidden{% endif %}>{{ '含む' if illustration_mode == 'show' else 'のみ' }}</span></summary>
+        <div class="ms-panel">
+          <p class="hint">「イラスト」の印を付けた作品です。既定の一覧はフォトだけで、イラストは自動投稿の対象にもなりません（{{ illustration_total }}件）。</p>
+          <div class="ms-mode ms-mode-col" role="radiogroup" aria-label="イラストの表示">
+            <label><input type="radio" name="illustration" value="hide" data-default="hide" data-group="画風" {% if illustration_mode == 'hide' %}checked{% endif %}> フォトだけ表示する（既定）</label>
+            <label><input type="radio" name="illustration" value="show" data-default="hide" data-group="画風" {% if illustration_mode == 'show' %}checked{% endif %}> イラストも含めて表示する</label>
+            <label><input type="radio" name="illustration" value="only" data-default="hide" data-group="画風" {% if illustration_mode == 'only' %}checked{% endif %}> イラストだけ表示する</label>
           </div>
         </div>
       </details>
@@ -287,6 +300,11 @@
   <span class="bulk-group">
     <button type="button" id="bulk-hide">非表示にする</button>
     <button type="button" id="bulk-unhide" class="btn-ghost-inline">表示に戻す</button>
+  </span>
+
+  <span class="bulk-group">
+    <button type="button" id="bulk-illustration" data-tip="選んだ作品に「イラスト」の印を付けます。既定の一覧と自動投稿の対象から外れます(絞り込みの「画風」で見られます)">イラストにする</button>
+    <button type="button" id="bulk-unillustration" class="btn-ghost-inline">フォトに戻す</button>
   </span>
 
   <span class="bulk-group">

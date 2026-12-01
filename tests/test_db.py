@@ -411,6 +411,33 @@ def test_broken_images_are_hidden_by_default_and_excluded_from_everything(tmp_pa
     assert ids(trashed=True) == ["bad"]
 
 
+def test_illustrations_are_hidden_by_default_but_still_get_ai_processing(tmp_path):
+    conn = db.get_connection(tmp_path / "t.db")
+    db.init_db(conn)
+    for i in ("photo", "art"):
+        db.insert_asset(conn, _make_asset(i))
+        db.set_channels(conn, i, ["fanvue"])
+    db.enqueue_ai_task(conn, "art", "nsfw")
+
+    assert db.set_illustration(conn, ["art", "photo", "missing"], True) == 2
+    assert db.set_illustration(conn, ["art"], True) == 0  # 変化なし
+    db.set_illustration(conn, ["photo"], False)
+    ids = lambda **kw: sorted(x["id"] for x in db.list_assets(conn, **kw))
+
+    assert ids() == ["photo"]  # 既定はフォトだけ(自動投稿の候補も、ここを通る)
+    assert ids(channel="fanvue") == ["photo"]
+    assert ids(illustration="show") == ["art", "photo"]
+    assert ids(illustration="only") == ["art"]
+    assert db.ai_task_counts(conn)["queued"] == 1  # 破綻画像と違い、AI処理は取り消さない
+    assert "art" in db.unprocessed_asset_ids(conn, "nsfw")
+    assert dict(db.facets(conn, [])["status"]) == {"ready": 1}
+    assert dict(db.facets(conn, [], illustration="show")["status"]) == {"ready": 2}
+
+    # 破綻画像とは別の印(両方を付けられる)
+    db.set_broken(conn, ["art"], True)
+    assert ids(illustration="only", broken="only") == ["art"]
+
+
 def test_init_db_upgrades_an_old_database_without_new_columns(tmp_path):
     """旧バージョンのDB(後から足した列が無い)でも、起動(init_db)で壊れず、列・テーブルが足される。
 

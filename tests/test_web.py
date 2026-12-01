@@ -1170,12 +1170,33 @@ def test_broken_flag_ui_filter_and_posting_exclusion(app_and_conn):
     assert has(client.get("/").get_data(as_text=True)) and db.get_asset(conn, "a1")["is_broken"] == 0
 
 
+def test_illustration_flag_ui_filter(app_and_conn):
+    app, conn = app_and_conn
+    client = app.test_client()
+    has = lambda html: 'data-asset-id="a1"' in html
+
+    assert client.post("/api/assets/illustration", json={"asset_ids": ["a1"]}).status_code == 400
+    assert client.post("/api/assets/illustration", json={"asset_ids": ["a1"], "illustration": True}).get_json() == {
+        "changed": 1, "illustration": True,
+    }
+    assert not has(client.get("/").get_data(as_text=True))  # 既定の一覧(フォトだけ)に出ない
+    shown = client.get("/?illustration=show").get_data(as_text=True)
+    assert has(shown) and "chip chip-illustration" in shown
+    only = client.get("/?illustration=only").get_data(as_text=True)
+    assert has(only) and _is_checked(only, "illustration", "only")
+
+    detail = client.get("/assets/a1").get_data(as_text=True)
+    assert "フォトに戻す（イラストの印を外す）" in detail
+    assert client.post("/assets/a1/illustration").status_code == 302  # 詳細画面から戻す(トグル)
+    assert has(client.get("/").get_data(as_text=True)) and db.get_asset(conn, "a1")["is_illustration"] == 0
+
+
 def test_filter_bar_is_grouped_and_has_chip_area(app_and_conn):
     app, _ = app_and_conn
     body = app.test_client().get("/").get_data(as_text=True)
-    # 9〜10個あったプルダウンを、ファイルタイプ・タグ・フォルダ・状態/区分・投稿・破綻画像・非表示の7つにまとめる
+    # 9〜10個あったプルダウンを、ファイルタイプ・タグ・フォルダ・状態/区分・投稿・破綻画像・画風・非表示の8つにまとめる
     filters = body.split('<section class="filters">')[1].split("</section>")[0]
-    assert filters.count('<details>') == 7
+    assert filters.count("<details>") == 8
     for heading in ("状態・区分", "投稿", "ステータス", "区分（承認済み）", "AI判定", "承認状態", "投稿予定", "投稿状態", "破綻画像"):
         assert heading in filters
     assert 'id="filter-chips"' in filters  # 選択中の条件のチップ

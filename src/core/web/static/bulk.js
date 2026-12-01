@@ -117,6 +117,25 @@
     });
   });
 
+  // イラストの印。付けた作品は既定の一覧から消え、自動投稿の対象から外れる(フィルタの「画風」で表示できる)
+  [["bulk-illustration", true], ["bulk-unillustration", false]].forEach(([id, illustration]) => {
+    document.getElementById(id).addEventListener("click", async () => {
+      if (selected.size === 0) return;
+      try {
+        const data = await postJson("/api/assets/illustration", { asset_ids: Array.from(selected), illustration });
+        window.showToast(
+          illustration
+            ? `${data.changed}件をイラストにしました（フィルタの「画風」で見られます）`
+            : `${data.changed}件をフォトに戻しました`,
+          "success"
+        );
+        setTimeout(() => window.location.reload(), 600);
+      } catch (err) {
+        window.showToast(`変更に失敗しました: ${err.message}`, "error");
+      }
+    });
+  });
+
   // 破綻画像(キメラ)のマーク。付けた作品は既定の一覧から消える(フィルタで表示できる)
   [["bulk-broken", true], ["bulk-unbroken", false]].forEach(([id, broken]) => {
     document.getElementById(id).addEventListener("click", async () => {

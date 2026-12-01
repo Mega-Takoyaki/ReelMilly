@@ -36,6 +36,7 @@
           {{ asset.id }}
           <span id="live-status"><span class="badge status-{{ asset.status }}">{{ asset.status }}</span></span>
           {% if asset.is_hidden %}<span class="badge" data-tip="非表示にしています（既定の一覧には出ません）">非表示</span>{% endif %}
+          {% if asset.is_illustration %}<span class="badge" data-tip="イラストとしてマークされています（既定の一覧・自動投稿の対象から外れます）">イラスト</span>{% endif %}
           {% if asset.is_broken %}<span class="badge badge-broken" data-tip="破綻画像（キメラ）としてマークされています">破綻画像</span>{% endif %}
         </h1>
         <p class="hint" id="ai-task-state"></p>
@@ -56,6 +57,10 @@
             <form method="post" action="{{ url_for('toggle_hidden', asset_id=asset.id) }}" class="menu-form">
               <button type="submit" class="menu-item" role="menuitem">{{ '非表示を解除する（一覧に表示する）' if asset.is_hidden else '非表示にする' }}</button>
               {{ info("既定の一覧に出さないだけです。ごみ箱や破綻画像とは別で、投稿・AI処理には影響しません。一覧の「非表示」で表示できます。") }}
+            </form>
+            <form method="post" action="{{ url_for('toggle_illustration', asset_id=asset.id) }}" class="menu-form">
+              <button type="submit" class="menu-item" role="menuitem">{{ 'フォトに戻す（イラストの印を外す）' if asset.is_illustration else 'イラストとしてマークする' }}</button>
+              {{ info("画風を「イラスト」にします。既定の一覧にはフォトだけが出て、イラストは自動投稿の対象から外れます(手動の投稿はできます)。AI処理は、そのまま行います。一覧の「画風」で表示できます。破綻画像とは別の印です。") }}
             </form>
             <form method="post" action="{{ url_for('toggle_broken', asset_id=asset.id) }}" class="menu-form">
               <button type="submit" class="menu-item" role="menuitem">{{ '破綻画像のマークを解除する' if asset.is_broken else '破綻画像（キメラ）としてマークする' }}</button>

@@ -14,7 +14,7 @@
   let controller = null;
   let timer = null;
   const chipBox = document.getElementById("filter-chips");
-  const modeBadges = [["broken", document.getElementById("broken-badge")], ["hidden", document.getElementById("hidden-badge")]];
+  const modeBadges = [["broken", document.getElementById("broken-badge")], ["hidden", document.getElementById("hidden-badge")], ["illustration", document.getElementById("illustration-badge")]];
   const RADIO_TEXT = { show: "含む", only: "のみ" };
 
   function optionText(input) {

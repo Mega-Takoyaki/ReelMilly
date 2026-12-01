@@ -1233,6 +1233,7 @@ dialog.wm-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
 .filter-chip button:hover { background: var(--danger); color: #fff; }
 
 /* 破綻画像 */
+.chip-illustration { padding: 0 0.3rem; background: #6d28d9; color: #fff; font-size: 0.6rem; }
 .chip-broken { padding: 0 0.3rem; background: #b91c1c; color: #fff; font-size: 0.6rem; }
 
 /* 透かし: 5x5の位置選択 */
