@@ -276,6 +276,7 @@ def cmd_run_drop(
     order: str = "oldest",
     ratings: list[str] | None = None,
     include_posted: bool = False,
+    media: int = 1,
 ) -> int:
     """`channel`(fanvue|x)への自動投稿を最大`count`件実行する(`asset_id`指定時は、その作品だけ。Fanvueのみ)。`run_key`は「本日実行済み」の記録の名前(CLAUDE_HANDOFF.md 6章のdropジョブ)。
 
@@ -308,7 +309,7 @@ def cmd_run_drop(
     if channel == "x":
         results = run_x_drop_batch(
             config, conn, client, count=count, order=order, ratings=ratings, include_posted=include_posted,
-            kind=kind, generator=generator,
+            kind=kind, generator=generator, media=media,
         )
     else:
         handle = os.environ.get("FANVUE_HANDLE", "")
@@ -327,6 +328,7 @@ def cmd_run_drop(
             order=order,
             ratings=ratings,
             include_posted=include_posted,
+            media=media,
         )
 
     if asset_id is None:
@@ -401,6 +403,7 @@ def _run_post_schedule(config: Config, schedule: dict) -> int:
         cmd_run_drop(
             config, count=entry["count"], kind=None, rating=None, run_key=key, channel=entry["channel"],
             order=entry["order"], ratings=RATING_CHOICES[entry["rating"]], include_posted=entry["include_posted"],
+            media=entry["media"],
         )
     return 0
 

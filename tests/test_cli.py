@@ -474,7 +474,7 @@ def test_run_due_follows_the_saved_post_schedule_over_config_yaml(tmp_path, caps
     # 予定ごとに、実行済みの記録を持つ。投稿先・選び方の項目が無い予定は、それまでの動き(Fanvue・古い順・すべての区分)
     mocked.assert_called_once_with(
         config, count=3, kind=None, rating=None, run_key="drop:s1", channel="fanvue", order="oldest",
-        ratings=["sfw", "suggestive", "explicit"], include_posted=False,
+        ratings=["sfw", "suggestive", "explicit"], include_posted=False, media=1,
     )
 
 
@@ -558,7 +558,7 @@ def test_post_schedule_settings_validation_and_page(tmp_path):
     assert settings.get_post_schedule(conn) == {
         "enabled": True,
         "entries": [{
-            "id": "ok", "days": [0, 2], "time": "07:05", "jitter": 360, "count": 10,
+            "id": "ok", "days": [0, 2], "time": "07:05", "jitter": 360, "count": 10, "media": 1,
             "channel": "fanvue", "order": "oldest", "rating": "explicit", "include_posted": False,  # 項目が無い予定は、それまでの動き
         }],
     }

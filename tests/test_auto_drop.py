@@ -163,3 +163,59 @@ def test_scheduled_api_reports_how_many_are_hidden(setup):
     assert len(data["posts"]) == 3 and data["more"] == 2 and data["all"] is False
     everything = client.get("/api/scheduled-posts?all=1").get_json()
     assert len(everything["posts"]) == 5 and everything["more"] == 0 and everything["all"] is True
+
+
+def test_x_drop_bundles_images_up_to_four_and_a_video_alone(setup):
+    config, conn = setup
+    for i in range(6):
+        _asset(config, conn, f"i{i}", 60 - i, channels=("x",), x_caption="まとめて")
+    client = _x_client()
+    client.upload_media.side_effect = ["m1", "m2", "m3", "m4"]
+    out = jobs.run_x_drop(config, conn, client, order="oldest", media=8)  # Xは、画像4枚まで
+    assert out.executed and out.asset_ids == ["i0", "i1", "i2", "i3"]
+    assert client.create_post.call_count == 1 and len(client.create_post.call_args.args[1]) == 4
+    posts = db.get_posts(conn, out.asset_ids)
+    assert all(posts[a]["x"]["status"] == "posted" for a in out.asset_ids)
+
+    # 先頭が動画なら、その1本だけ(画像とは一緒にしない)
+    _asset(config, conn, "v0", 100, channels=("x",), kind="video", x_caption="動画")
+    client2 = _x_client()
+    solo = jobs.run_x_drop(config, conn, client2, order="oldest", media=4)
+    assert solo.executed and solo.asset_id == "v0" and solo.asset_ids == []
+
+
+def test_x_batch_makes_count_posts_of_media_each(setup):
+    config, conn = setup
+    for i in range(4):
+        _asset(config, conn, f"i{i}", 60 - i, channels=("x",), x_caption="本文")
+    client = _x_client()
+    client.upload_media.side_effect = ["a", "b", "c", "d"]
+    out = jobs.run_x_drop_batch(config, conn, client, count=2, order="oldest", media=2)
+    assert [r.asset_ids for r in out] == [["i0", "i1"], ["i2", "i3"]]  # 同じ作品を、続けて選ばない
+
+
+def test_fanvue_drop_bundles_assets_into_one_post(setup):
+    config, conn = setup
+    _asset(config, conn, "f0", 30, caption="先頭の本文", audience="followers-and-subscribers", price_cents=None)
+    _asset(config, conn, "f1", 20, caption="2枚目の本文")
+    _asset(config, conn, "f2", 10, caption="3枚目の本文")
+    client = _mock_fanvue_client()
+    client.upload_media.side_effect = ["m0", "m1", "m2"]
+    out = jobs.run_fanvue_drop_batch(config, conn, client, "me", "https://f/{handle}", count=1, order="oldest", media=3)
+    assert out[0].executed and out[0].asset_ids == ["f0", "f1", "f2"]
+    assert client.create_post.call_count == 1
+    kwargs = client.create_post.call_args.kwargs
+    assert kwargs["media_uuids"] == ["m0", "m1", "m2"] and kwargs["text"] == "先頭の本文"
+    assert kwargs["audience"] == "followers-and-subscribers"  # 先頭の作品の公開範囲
+    posts = db.get_posts(conn, ["f0", "f1", "f2"])
+    assert all(posts[a]["fanvue"]["status"] == "posted" for a in posts)
+
+
+def test_schedule_entry_media_is_clamped(setup):
+    _, conn = setup
+    settings.set_post_schedule(conn, True, [
+        {"id": "a", "days": [1], "time": "09:00", "channel": "x", "media": "4"},
+        {"id": "b", "days": [1], "time": "09:00", "channel": "x", "media": "99"},
+        {"id": "c", "days": [1], "time": "09:00", "channel": "x"},
+    ])
+    assert [e["media"] for e in settings.get_post_schedule(conn)["entries"]] == [4, 10, 1]

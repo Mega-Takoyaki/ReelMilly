@@ -161,6 +161,7 @@ _KEY_POST_SCHEDULE = "post_schedule"
 DEFAULT_POST_SCHEDULE = {"enabled": False, "entries": []}
 MAX_POST_SCHEDULE_COUNT = 10
 MAX_JITTER_MINUTES = 360
+MAX_POST_MEDIA = 10  # 1つの投稿にまとめる作品の数の上限(Xは、実行時に画像4枚・動画1本までに収める)
 POST_SCHEDULE_CHANNELS = {"fanvue": "Fanvue", "x": "X"}
 POST_ORDERS = {"random": "ランダム", "oldest": "古い順", "newest": "新しい順"}
 POST_RATING_CHOICES = {"sfw": "sfwだけ", "suggestive": "suggestiveまで含める", "explicit": "explicitまで含める"}
@@ -192,6 +193,10 @@ def _normalize_entry(raw: dict) -> dict | None:
         count = int(raw.get("count") or 1)
     except (TypeError, ValueError):
         count = 1
+    try:
+        media = int(raw.get("media") or 1)
+    except (TypeError, ValueError):
+        media = 1
     # 投稿先・候補の選び方。項目が無い(これらを足す前に保存した)予定は、それまでの動き(Fanvue・古い順・すべての区分)のまま
     legacy = not raw.get("channel")
     channel = str(raw.get("channel") or "fanvue")
@@ -204,6 +209,7 @@ def _normalize_entry(raw: dict) -> dict | None:
         "time": time,
         "jitter": min(max(jitter, 0), MAX_JITTER_MINUTES),
         "count": min(max(count, 1), MAX_POST_SCHEDULE_COUNT),
+        "media": min(max(media, 1), MAX_POST_MEDIA),
         "channel": channel if channel in POST_SCHEDULE_CHANNELS else "fanvue",
         "order": order,
         "rating": rating if rating in POST_RATING_CHOICES else "sfw",

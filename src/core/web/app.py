@@ -1631,7 +1631,7 @@ def create_app(config: Config) -> Flask:
             settings_module.set_caption_model(conn, request.form.get("caption_provider"), request.form.get("caption_model"))
             extras = {
                 key: request.form.getlist(f"ps_{field}")
-                for key, field in (("channel", "channel"), ("order", "order"), ("rating", "rating"), ("include_posted", "posted"))
+                for key, field in (("channel", "channel"), ("order", "order"), ("rating", "rating"), ("include_posted", "posted"), ("media", "media"))
             }
             settings_module.set_post_schedule(
                 conn,

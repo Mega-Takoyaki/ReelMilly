@@ -281,6 +281,9 @@
       <label>件数{{ info("1回の実行で、最大この件数を投稿します（1〜10）。") }}
         <input type="number" name="ps_count" min="1" max="10" value="{{ e.count }}">
       </label>
+      <label>1投稿の枚数{{ info("1つの投稿にまとめる作品(画像・動画)の数です。「件数」の1件ごとに、この枚数をまとめて投稿します。例: 件数2・枚数4なら、4枚の投稿を2回(計8枚)。Xは、画像4枚まで・動画は1本だけ(動画が先に選ばれたときは、その1本だけ)に収めます。Fanvueは10枚までで、公開範囲・価格・投稿文は、先頭の作品のものを使います。") }}
+        <input type="number" name="ps_media" min="1" max="10" value="{{ e.media }}">
+      </label>
       <label>投稿先{{ info("この予定で、自動投稿する先です。XとFanvueで、別々の予定を持てます。Xは、sfw以外の作品を、センシティブなメディアとして投稿します。") }}
         <select name="ps_channel">{% for key, text in post_channels.items() %}<option value="{{ key }}" {% if e.channel == key %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
       </label>
@@ -304,7 +307,7 @@
       {% for e in settings.post_schedule.entries %}{{ ps_row(e, post_schedule_next.get(e.id)) }}{% endfor %}
       <p class="hint" id="ps-empty" {% if settings.post_schedule.entries %}hidden{% endif %}>投稿の予定はまだありません。「＋予定を追加」で登録できます。</p>
     </div>
-    <template id="ps-template">{{ ps_row({'id': '', 'days': [0, 2, 4], 'time': '21:00', 'jitter': 30, 'count': 1, 'channel': 'fanvue', 'order': 'random', 'rating': 'sfw', 'include_posted': false}, None) }}</template>
+    <template id="ps-template">{{ ps_row({'id': '', 'days': [0, 2, 4], 'time': '21:00', 'jitter': 30, 'count': 1, 'media': 1, 'channel': 'fanvue', 'order': 'random', 'rating': 'sfw', 'include_posted': false}, None) }}</template>
     <button type="button" id="ps-add" class="btn-ghost-inline">＋ 予定を追加</button>
     <p class="hint">
       例: 「月・水・金・土の 21:00、上下30分のランダム幅」と「火・水・土・日の 8:00、上下90分のランダム幅」を、両方登録できます。
