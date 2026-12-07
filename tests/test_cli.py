@@ -471,7 +471,11 @@ def test_run_due_follows_the_saved_post_schedule_over_config_yaml(tmp_path, caps
         mocked.assert_not_called()
         fake_dt.now.return_value = datetime(2026, 10, 12, 9, 31, tzinfo=ZoneInfo("Asia/Tokyo"))  # 予定を過ぎた
         cmd_run_due(config)
-    mocked.assert_called_once_with(config, count=3, kind=None, rating=None, run_key="drop:s1")  # 予定ごとに、実行済みの記録を持つ
+    # 予定ごとに、実行済みの記録を持つ。投稿先・選び方の項目が無い予定は、それまでの動き(Fanvue・古い順・すべての区分)
+    mocked.assert_called_once_with(
+        config, count=3, kind=None, rating=None, run_key="drop:s1", channel="fanvue", order="oldest",
+        ratings=["sfw", "suggestive", "explicit"], include_posted=False,
+    )
 
 
 def test_run_due_runs_each_entry_on_its_own_weekdays_and_once_per_day(tmp_path, capsys):
@@ -553,7 +557,10 @@ def test_post_schedule_settings_validation_and_page(tmp_path):
     ])
     assert settings.get_post_schedule(conn) == {
         "enabled": True,
-        "entries": [{"id": "ok", "days": [0, 2], "time": "07:05", "jitter": 360, "count": 10}],
+        "entries": [{
+            "id": "ok", "days": [0, 2], "time": "07:05", "jitter": 360, "count": 10,
+            "channel": "fanvue", "order": "oldest", "rating": "explicit", "include_posted": False,  # 項目が無い予定は、それまでの動き
+        }],
     }
     # 旧形式(毎日1つの時刻)の保存値は、全曜日の1件として読む
     db.set_setting(conn, "post_schedule", '{"enabled": true, "time": "20:00", "count": 2}')

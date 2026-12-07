@@ -8,6 +8,7 @@ X投稿はADR-0014により開発者アプリ承認待ちで未実装のため�
 """
 from __future__ import annotations
 
+import secrets
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -20,7 +21,56 @@ from core.policy import can_auto_post
 from posting.fanvue import FanvueClient, build_post_url
 
 FANVUE_CHANNEL = "fanvue"
+X_CHANNEL = "x"
 FANVUE_POSTED_TAG = "fanvue投稿済み"
+
+# 自動投稿の候補の選び方(設定の「投稿スケジュール」)
+ORDER_CHOICES = {"random": "ランダム", "oldest": "古い順", "newest": "新しい順"}
+_SORT_FOR_ORDER = {"random": "random", "oldest": "created_asc", "newest": "created_desc"}
+# 投稿してよい区分の上限(sfwだけ / suggestiveまで / explicitまで)
+RATING_CHOICES = {
+    "sfw": ["sfw"],
+    "suggestive": ["sfw", "suggestive"],
+    "explicit": ["sfw", "suggestive", "explicit"],
+}
+RATING_CHOICE_LABELS = {"sfw": "sfwだけ", "suggestive": "suggestiveまで含める", "explicit": "explicitまで含める"}
+
+
+def select_candidates(
+    conn: sqlite3.Connection,
+    channel: str,
+    order: str = "oldest",
+    ratings: list[str] | None = None,
+    include_posted: bool = False,
+    kind: str | None = None,
+    exclude=(),
+    asset_id: str | None = None,
+) -> list[dict]:
+    """自動投稿の候補(先頭が、次に投稿する作品)。ready・承認済み・投稿予定の投稿先がchannel・既定の一覧に出る作品(破綻・イラストを除く)。
+
+    `order`は、ランダム/古い順/新しい順。`include_posted`は、ランダムのときだけ有効で、その投稿先へ投稿済みの作品も候補に含める
+    (失敗した作品は、含めない)。`exclude`は、今回の実行ですでに投稿した作品(同じ作品を続けて選ばないため)。
+    """
+    order = order if order in ORDER_CHOICES else "oldest"
+    if include_posted and order == "random":
+        post_args = {"post_filters": [(channel, "none"), (channel, "posted")]}
+    else:
+        post_args = {"post_channel": channel, "post_status": "none"}  # 未投稿(投稿済み・失敗済みは対象外)
+    rows = db.list_assets(
+        conn,
+        status="ready",
+        channel=channel,
+        confirmed_only=True,
+        kind=kind,
+        content_rating=ratings,
+        sort=_SORT_FOR_ORDER[order],
+        seed=secrets.randbelow(2**31),
+        limit=100000 if asset_id is not None else len(exclude) + 1,
+        **post_args,
+    )
+    if asset_id is not None:
+        rows = [a for a in rows if a["id"] == asset_id]  # 指定した作品が、投稿できる条件を満たすときだけ
+    return [a for a in rows if a["id"] not in exclude]
 
 
 def _now() -> str:
@@ -30,6 +80,7 @@ def _now() -> str:
 @dataclass
 class DropResult:
     executed: bool
+    channel: str = "fanvue"
     asset_id: str | None = None
     fanvue_url: str | None = None
     fanvue_uuid: str | None = None
@@ -86,8 +137,14 @@ def run_fanvue_drop(
     rating: str | None = None,
     generator=None,
     asset_id: str | None = None,
+    order: str = "oldest",
+    ratings: list[str] | None = None,
+    include_posted: bool = False,
+    exclude=(),
 ) -> DropResult:
-    """readyかつfanvueチャンネル指定・承認済みの最古アセットを1件Fanvueへ投稿する。
+    """readyかつfanvueチャンネル指定・承認済みのアセットを1件Fanvueへ投稿する(`order`の既定は、最古)。
+
+    `ratings`を渡すと、その区分の作品だけが候補で、`platform_auto_post_ratings`の代わりになる(設定の投稿スケジュールの「区分」)。
 
     `asset_id`を指定すると、最古ではなく、その作品を投稿する(承認済み・Fanvueが投稿予定・Fanvue未投稿のものに限る)。
 
@@ -101,20 +158,10 @@ def run_fanvue_drop(
     `generator`を渡すと、投稿文が未指定の場合に内容説明から自動生成する
     （ADR-0015、`caption_mode`設定で自動投稿/下書き保存を切り替え）。
     """
-    candidates = db.list_assets(
-        conn,
-        status="ready",
-        channel=FANVUE_CHANNEL,
-        post_channel=FANVUE_CHANNEL,
-        post_status="none",  # Fanvueへ未投稿(投稿済み・失敗済みは対象外)
-        confirmed_only=True,
-        kind=kind,
-        content_rating=rating,
-        order="asc",
-        limit=1 if asset_id is None else 100000,
+    candidates = select_candidates(
+        conn, FANVUE_CHANNEL, order=order, ratings=ratings or ([rating] if rating else None),
+        include_posted=include_posted, kind=kind, exclude=exclude, asset_id=asset_id,
     )
-    if asset_id is not None:
-        candidates = [a for a in candidates if a["id"] == asset_id]  # 指定した作品が、投稿できる条件を満たすときだけ
     if not candidates:
         return DropResult(
             executed=False,
@@ -130,7 +177,8 @@ def run_fanvue_drop(
     asset_id = asset["id"]
 
     decision = can_auto_post(
-        asset, FANVUE_CHANNEL, config.platform_content_rules, config.platform_auto_post_ratings
+        asset, FANVUE_CHANNEL, config.platform_content_rules,
+        {**config.platform_auto_post_ratings, FANVUE_CHANNEL: ratings} if ratings else config.platform_auto_post_ratings,
     )
     if not decision.allowed:
         log_event(config.paths.events_path, "drop_skipped", asset_id=asset_id, reason=decision.reason)
@@ -207,6 +255,9 @@ def run_fanvue_drop_batch(
     rating: str | None = None,
     generator=None,
     asset_id: str | None = None,
+    order: str = "oldest",
+    ratings: list[str] | None = None,
+    include_posted: bool = False,
 ) -> list[DropResult]:
     """`run_fanvue_drop`を最大`count`回繰り返す(ADR-0015)。
 
@@ -214,6 +265,7 @@ def run_fanvue_drop_batch(
     打ち切る(次の候補へのスキップは行わない)。
     """
     results: list[DropResult] = []
+    done: set[str] = set()  # 今回の実行で投稿した作品(ランダム+投稿済みも含めるとき、同じ作品を続けて選ばない)
     for _ in range(max(count, 1)):
         result = run_fanvue_drop(
             config,
@@ -225,10 +277,15 @@ def run_fanvue_drop_batch(
             rating=rating,
             generator=generator,
             asset_id=asset_id,
+            order=order,
+            ratings=ratings,
+            include_posted=include_posted,
+            exclude=done,
         )
         results.append(result)
         if not result.executed:
             break
+        done.add(result.asset_id)
     return results
 
 
@@ -300,7 +357,102 @@ def run_fanvue_post_now(
     return PostNowResult(ok=True, asset_ids=asset_ids, fanvue_url=fanvue_url)
 
 
-X_CHANNEL = "x"
+def run_x_drop(
+    config: Config,
+    conn: sqlite3.Connection,
+    x_client,
+    order: str = "random",
+    ratings: list[str] | None = None,
+    include_posted: bool = False,
+    kind: str | None = None,
+    generator=None,
+    exclude=(),
+) -> DropResult:
+    """条件に合う作品を1件、Xへ自動投稿する。投稿文は、Xの投稿文(無ければ、生成する)。
+
+    sfw以外の作品は、センシティブなメディアとして指定して投稿する。投稿文を作れない・文字数が上限を超える・
+    「下書きとして保存」の設定で投稿文が無いときは、その作品の投稿を見送って通知する(手で書いてもらう)。
+    """
+    from core import captions
+    from core import settings as settings_module
+
+    ratings = ratings or RATING_CHOICES["sfw"]
+    candidates = select_candidates(conn, X_CHANNEL, order=order, ratings=ratings, include_posted=include_posted, kind=kind, exclude=exclude)
+    if not candidates:
+        return DropResult(
+            executed=False, channel=X_CHANNEL,
+            skipped_reason="Xへ投稿できる作品がありません(承認済み・Xが投稿予定・条件に合うもの)",
+        )
+    asset = candidates[0]
+    asset_id = asset["id"]
+
+    decision = can_auto_post(asset, X_CHANNEL, config.platform_content_rules, {X_CHANNEL: ratings})
+    if not decision.allowed:
+        log_event(config.paths.events_path, "drop_skipped", asset_id=asset_id, reason=decision.reason)
+        return DropResult(executed=False, channel=X_CHANNEL, asset_id=asset_id, skipped_reason=decision.reason)
+
+    text = (asset.get("x_caption") or "").strip()
+    if not text:
+        if settings_module.get_caption_mode(conn) == "draft":
+            reason = "Xの投稿文が未設定です(自動生成は「下書きとして保存」の設定のため、手で書いてください)"
+            notifications.add(conn, "post", "Xへの自動投稿を見送りました", f"{asset_id}: {reason}", "warning", asset_id=asset_id)
+            return DropResult(executed=False, channel=X_CHANNEL, asset_id=asset_id, skipped_reason=reason)
+        try:
+            text = captions.generate(conn, [asset], "x", generator=generator).text
+        except captions.CaptionError as exc:
+            log_event(config.paths.events_path, "caption_generation_failed", asset_id=asset_id, error=str(exc))
+            notifications.add(
+                conn, "post", "投稿文を作れず、Xへの自動投稿を見送りました", f"{asset_id}: {exc}", "warning", asset_id=asset_id
+            )
+            return DropResult(
+                executed=False, channel=X_CHANNEL, asset_id=asset_id,
+                skipped_reason=f"投稿文を作れませんでした（手で書くか、もう一度試してください）: {exc}",
+            )
+    if captions.x_weight(text) > captions.X_MAX_WEIGHT:
+        reason = f"Xの文字数の上限を超えています（{captions.x_weight(text)} / {captions.X_MAX_WEIGHT}）"
+        notifications.add(conn, "post", "Xへの自動投稿を見送りました", f"{asset_id}: {reason}", "warning", asset_id=asset_id)
+        return DropResult(executed=False, channel=X_CHANNEL, asset_id=asset_id, skipped_reason=reason)
+
+    primary = Path(asset["wm_path"]) if asset.get("wm_path") and Path(asset["wm_path"]).exists() else Path(asset["file_path"])
+    if not primary.exists():
+        reason = f"ファイルが見つかりません（ストレージが接続されていない可能性があります）: {primary}"
+        log_event(config.paths.events_path, "drop_skipped", asset_id=asset_id, reason=reason)
+        return DropResult(executed=False, channel=X_CHANNEL, asset_id=asset_id, skipped_reason=reason)
+
+    result = run_x_post_now(
+        config, conn, x_client, [(asset, primary, asset["kind"])], text,
+        sensitive=asset.get("content_rating") != "sfw", made_with_ai=True,
+    )
+    if not result.ok:
+        return DropResult(executed=False, channel=X_CHANNEL, asset_id=asset_id, error=result.error)
+    db.update_asset(conn, asset_id, x_caption=text, updated_at=_now())
+    return DropResult(executed=True, channel=X_CHANNEL, asset_id=asset_id, fanvue_url=result.fanvue_url)
+
+
+def run_x_drop_batch(
+    config: Config,
+    conn: sqlite3.Connection,
+    x_client,
+    count: int = 1,
+    order: str = "random",
+    ratings: list[str] | None = None,
+    include_posted: bool = False,
+    kind: str | None = None,
+    generator=None,
+) -> list[DropResult]:
+    """`run_x_drop`を最大`count`回繰り返す(Fanvueと同じく、候補が尽きた・見送った・失敗した時点で打ち切る)。"""
+    results: list[DropResult] = []
+    done: set[str] = set()
+    for _ in range(max(count, 1)):
+        result = run_x_drop(
+            config, conn, x_client, order=order, ratings=ratings, include_posted=include_posted,
+            kind=kind, generator=generator, exclude=done,
+        )
+        results.append(result)
+        if not result.executed:
+            break
+        done.add(result.asset_id)
+    return results
 
 
 def run_x_post_now(

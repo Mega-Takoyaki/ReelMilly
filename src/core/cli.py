@@ -272,8 +272,14 @@ def cmd_run_drop(
     rating: str | None = None,
     asset_id: str | None = None,
     run_key: str = "drop",
+    channel: str = "fanvue",
+    order: str = "oldest",
+    ratings: list[str] | None = None,
+    include_posted: bool = False,
 ) -> int:
-    """Fanvueへの本編投稿を最大`count`件実行する(`asset_id`指定時は、その作品だけ)。`run_key`は「本日実行済み」の記録の名前(CLAUDE_HANDOFF.md 6章のdropジョブ、X投稿部分は未実装)。
+    """`channel`(fanvue|x)への自動投稿を最大`count`件実行する(`asset_id`指定時は、その作品だけ。Fanvueのみ)。`run_key`は「本日実行済み」の記録の名前(CLAUDE_HANDOFF.md 6章のdropジョブ)。
+
+    `order`(random|oldest|newest)・`ratings`(投稿してよい区分)・`include_posted`(ランダムのとき、投稿済みも候補に)は、設定の投稿スケジュールから渡される。
 
     `kind`/`rating`で投稿対象を絞り込める(ADR-0015)。同日の実行有無は
     ジョブ全体(`drop`)単位で判定する(1回の実行でcount件まとめて投稿する)。
@@ -288,7 +294,7 @@ def cmd_run_drop(
         conn.close()
         return 0
 
-    client, skip_reason = _try_create_fanvue_client(config)
+    client, skip_reason = (_try_create_x_client if channel == "x" else _try_create_fanvue_client)(config)
     if client is None:
         print(f"[run drop] 実行できません（{skip_reason}）")
         conn.close()
@@ -296,24 +302,32 @@ def cmd_run_drop(
 
     # coreはposting/telegramに依存しない方針(ADR-0013)だが、CLIエントリポイント
     # としてここでのみ遅延importする(doctorと同様の扱い)
-    from posting.jobs import run_fanvue_drop_batch
-
-    handle = os.environ.get("FANVUE_HANDLE", "")
-    url_template = os.environ.get("FANVUE_POST_URL_TEMPLATE", "https://www.fanvue.com/{handle}")
+    from posting.jobs import run_fanvue_drop_batch, run_x_drop_batch
 
     generator = None  # 投稿文は、設定の「投稿文の生成に使うモデル」で、必要になったときに作る(core/captions.py)
-    results = run_fanvue_drop_batch(
-        config,
-        conn,
-        client,
-        fanvue_handle=handle,
-        post_url_template=url_template,
-        count=count,
-        kind=kind,
-        rating=rating,
-        generator=generator,
-        asset_id=asset_id,
-    )
+    if channel == "x":
+        results = run_x_drop_batch(
+            config, conn, client, count=count, order=order, ratings=ratings, include_posted=include_posted,
+            kind=kind, generator=generator,
+        )
+    else:
+        handle = os.environ.get("FANVUE_HANDLE", "")
+        url_template = os.environ.get("FANVUE_POST_URL_TEMPLATE", "https://www.fanvue.com/{handle}")
+        results = run_fanvue_drop_batch(
+            config,
+            conn,
+            client,
+            fanvue_handle=handle,
+            post_url_template=url_template,
+            count=count,
+            kind=kind,
+            rating=rating,
+            generator=generator,
+            asset_id=asset_id,
+            order=order,
+            ratings=ratings,
+            include_posted=include_posted,
+        )
 
     if asset_id is None:
         db_module.set_last_run_date(conn, run_key, today)
@@ -378,8 +392,16 @@ def _run_post_schedule(config: Config, schedule: dict) -> int:
             conn.close()
         if already:
             continue
-        print(f"[run-due] {entry['id']}: 自動投稿を実行します（予定 {planned.strftime('%H:%M')}）")
-        cmd_run_drop(config, count=entry["count"], kind=None, rating=None, run_key=key)
+        from posting.jobs import RATING_CHOICES
+
+        print(
+            f"[run-due] {entry['id']}: {settings.POST_SCHEDULE_CHANNELS[entry['channel']]}への自動投稿を実行します"
+            f"（予定 {planned.strftime('%H:%M')}、{settings.POST_ORDERS[entry['order']]}、{settings.POST_RATING_CHOICES[entry['rating']]}）"
+        )
+        cmd_run_drop(
+            config, count=entry["count"], kind=None, rating=None, run_key=key, channel=entry["channel"],
+            order=entry["order"], ratings=RATING_CHOICES[entry["rating"]], include_posted=entry["include_posted"],
+        )
     return 0
 
 

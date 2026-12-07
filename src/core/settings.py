@@ -161,6 +161,9 @@ _KEY_POST_SCHEDULE = "post_schedule"
 DEFAULT_POST_SCHEDULE = {"enabled": False, "entries": []}
 MAX_POST_SCHEDULE_COUNT = 10
 MAX_JITTER_MINUTES = 360
+POST_SCHEDULE_CHANNELS = {"fanvue": "Fanvue", "x": "X"}
+POST_ORDERS = {"random": "ランダム", "oldest": "古い順", "newest": "新しい順"}
+POST_RATING_CHOICES = {"sfw": "sfwだけ", "suggestive": "suggestiveまで含める", "explicit": "explicitまで含める"}
 WEEKDAY_LABELS = ["月", "火", "水", "木", "金", "土", "日"]  # datetime.weekday()の0=月曜
 
 
@@ -189,12 +192,23 @@ def _normalize_entry(raw: dict) -> dict | None:
         count = int(raw.get("count") or 1)
     except (TypeError, ValueError):
         count = 1
+    # 投稿先・候補の選び方。項目が無い(これらを足す前に保存した)予定は、それまでの動き(Fanvue・古い順・すべての区分)のまま
+    legacy = not raw.get("channel")
+    channel = str(raw.get("channel") or "fanvue")
+    order = str(raw.get("order") or ("oldest" if legacy else "random"))
+    rating = str(raw.get("rating") or ("explicit" if legacy else "sfw"))
+    order = order if order in POST_ORDERS else "random"
     return {
         "id": str(raw.get("id") or "").strip() or uuid.uuid4().hex[:8],
         "days": days,
         "time": time,
         "jitter": min(max(jitter, 0), MAX_JITTER_MINUTES),
         "count": min(max(count, 1), MAX_POST_SCHEDULE_COUNT),
+        "channel": channel if channel in POST_SCHEDULE_CHANNELS else "fanvue",
+        "order": order,
+        "rating": rating if rating in POST_RATING_CHOICES else "sfw",
+        # 投稿済みも候補に含める(ランダムのときだけ有効)
+        "include_posted": str(raw.get("include_posted")) in ("1", "True", "true") and order == "random",
     }
 
 

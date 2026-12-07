@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from core import db, notifications
 from posting import post_now
@@ -56,8 +56,26 @@ def _row(row: sqlite3.Row) -> dict:
     return data
 
 
-def list_posts(conn: sqlite3.Connection, limit: int = 50) -> list[dict]:
-    """予約中のものを、実行の早い順に、そのあとに、終わったものを、新しい順に。"""
+RECENT_DAYS = 7
+RECENT_FINISHED = 3
+
+
+def list_posts(conn: sqlite3.Connection, limit: int = 50, recent_only: bool = False) -> list[dict]:
+    """予約中のものを、実行の早い順に、そのあとに、終わったものを、新しい順に。
+
+    `recent_only`なら、予約中(実行中を含む)のすべてと、過去`RECENT_DAYS`日以内に終わった(投稿済み・失敗・取り消し)もののうち、
+    新しい`RECENT_FINISHED`件だけ。古いものは、全件の一覧(`recent_only=False`)で見る。
+    """
+    if recent_only:
+        cutoff = (_now() - timedelta(days=RECENT_DAYS)).isoformat()
+        pending = conn.execute(
+            "SELECT * FROM scheduled_posts WHERE status IN ('scheduled','running') ORDER BY run_at ASC, id ASC"
+        ).fetchall()
+        finished = conn.execute(
+            "SELECT * FROM scheduled_posts WHERE status NOT IN ('scheduled','running') AND COALESCE(finished_at, run_at) >= ? "
+            "ORDER BY COALESCE(finished_at, run_at) DESC, id DESC LIMIT ?", (cutoff, RECENT_FINISHED),
+        ).fetchall()
+        return [_row(r) for r in [*pending, *finished]]
     rows = conn.execute(
         "SELECT * FROM scheduled_posts ORDER BY CASE WHEN status IN ('scheduled','running') THEN 0 ELSE 1 END, "
         "CASE WHEN status IN ('scheduled','running') THEN run_at END ASC, id DESC LIMIT ?", (limit,)

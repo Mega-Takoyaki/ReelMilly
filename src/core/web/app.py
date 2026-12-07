@@ -1042,9 +1042,12 @@ def create_app(config: Config) -> Flask:
         from posting import scheduled
 
         conn = get_conn()
-        rows = scheduled.list_posts(conn)
+        show_all = request.args.get("all") == "1"
+        rows = scheduled.list_posts(conn, limit=1000) if show_all else scheduled.list_posts(conn, recent_only=True)
+        total = conn.execute("SELECT COUNT(*) FROM scheduled_posts").fetchone()[0]
         conn.close()
-        return jsonify({"posts": [_scheduled_view(r) for r in rows]})
+        # 既定は、予約中のすべてと、直近に終わった数件だけ。残りは「すべて見る」で(`more`は、いま見えていない件数)
+        return jsonify({"posts": [_scheduled_view(r) for r in rows], "more": max(total - len(rows), 0), "all": show_all})
 
     @app.route("/api/scheduled-posts", methods=["POST"])
     def api_scheduled_create():
@@ -1626,18 +1629,26 @@ def create_app(config: Config) -> Flask:
                 request.form.get("tag_cleanup_time"), bool(request.form.get("tag_cleanup_auto_apply")),
             )
             settings_module.set_caption_model(conn, request.form.get("caption_provider"), request.form.get("caption_model"))
+            extras = {
+                key: request.form.getlist(f"ps_{field}")
+                for key, field in (("channel", "channel"), ("order", "order"), ("rating", "rating"), ("include_posted", "posted"))
+            }
             settings_module.set_post_schedule(
                 conn,
                 bool(request.form.get("post_schedule_enabled")),
                 [
-                    {"id": sid, "days": [d for d in days.split(",") if d], "time": time, "jitter": jitter, "count": count}
-                    for sid, days, time, jitter, count in zip(
+                    {
+                        "id": sid, "days": [d for d in days.split(",") if d], "time": time, "jitter": jitter, "count": count,
+                        # 投稿先・選び方の欄が無い送信は、項目なし(それまでの動き)として扱う
+                        **{key: values[i] for key, values in extras.items() if i < len(values)},
+                    }
+                    for i, (sid, days, time, jitter, count) in enumerate(zip(
                         request.form.getlist("ps_id"),
                         request.form.getlist("ps_days"),
                         request.form.getlist("ps_time"),
                         request.form.getlist("ps_jitter"),
                         request.form.getlist("ps_count"),
-                    )
+                    ))
                 ],
             )
             settings_module.set_ai_schedules(
@@ -1753,6 +1764,9 @@ def create_app(config: Config) -> Flask:
             tag_cleanup_schedule=tag_cleanup_schedule,
             post_schedule_next=post_schedule_next,
             weekday_labels=settings_module.WEEKDAY_LABELS,
+            post_channels=settings_module.POST_SCHEDULE_CHANNELS,
+            post_orders=settings_module.POST_ORDERS,
+            post_ratings=settings_module.POST_RATING_CHOICES,
             caption_model_choices=model_choices,
             post_schedule_from_yaml=post_schedule_from_yaml,
             schedule_labels=settings_module.AI_KIND_LABELS,

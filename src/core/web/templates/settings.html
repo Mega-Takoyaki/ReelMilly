@@ -248,15 +248,16 @@
   </section>
 
   <section class="card settings-tab" id="sec-post">
-    <h2 style="margin-top: 0;">投稿スケジュール（自動投稿）{{ info("「曜日」「時刻」「ランダム幅」「件数」の組を、いくつでも登録できます。登録した曜日の、決めた時刻の前後(ランダム幅の分)のどこかで、承認済み・Fanvueが投稿予定・未投稿の作品を、古いものから順に、件数ぶん自動投稿します。実行は reelmilly watch が動いている間です。投稿文が未設定の作品は、投稿文を生成して(形式が合うときだけ)投稿し、作れなければその作品の投稿を見送って通知します。") }}</h2>
+    <h2 style="margin-top: 0;">投稿スケジュール（自動投稿）{{ info("「投稿先」「曜日」「時刻」「ランダム幅」「件数」と、候補の選び方(順序・区分・投稿済みを含めるか)の組を、いくつでも登録できます。登録した曜日の、決めた時刻の前後(ランダム幅の分)のどこかで、承認済み・その投稿先が投稿予定の作品を、選び方に従って、件数ぶん自動投稿します。実行は reelmilly watch が動いている間です。投稿文が未設定の作品は、投稿文を生成して(形式が合うときだけ)投稿し、作れなければその作品の投稿を見送って通知します。破綻画像・イラストは対象外です。") }}</h2>
     {% if post_schedule_from_yaml %}
     <div class="banner banner-error">この画面の設定はまだ保存されていないため、いまは <code>config.yaml</code> の <code>cadence</code> に従って自動投稿します。ここで保存すると、この画面の設定が優先されます。</div>
     {% endif %}
     <h3 style="margin-top: 0;">予約中の投稿{{ info("「今すぐ投稿」で「予約する」を選んだ投稿です。決めた日時に、reelmilly watch が自動で投稿します(FanvueやXの予約機能は使いません)。ここで、取り消したり、いますぐ実行したりできます。下の「自動投稿」(曜日と時刻で、古い作品から順に投稿)とは、別のものです。") }}</h3>
     <div id="sp-list" class="sp-list" aria-live="polite"><p class="hint">読み込み中…</p></div>
     <button type="button" class="btn-ghost-inline" id="sp-refresh">更新</button>
+    <button type="button" class="btn-ghost-inline" id="sp-all" hidden></button>
 
-    <h3 style="margin-top: 1.4rem;">自動投稿（曜日と時刻で、古い作品から順に）</h3>
+    <h3 style="margin-top: 1.4rem;">自動投稿（投稿先・曜日・時刻・候補の選び方ごとに）</h3>
     <label class="checkbox-label">
       <input type="checkbox" name="post_schedule_enabled" {% if settings.post_schedule.enabled %}checked{% endif %}>
       自動投稿を有効にする（オフの間は、下の予定があっても、何も自動投稿されません）
@@ -280,6 +281,20 @@
       <label>件数{{ info("1回の実行で、最大この件数を投稿します（1〜10）。") }}
         <input type="number" name="ps_count" min="1" max="10" value="{{ e.count }}">
       </label>
+      <label>投稿先{{ info("この予定で、自動投稿する先です。XとFanvueで、別々の予定を持てます。Xは、sfw以外の作品を、センシティブなメディアとして投稿します。") }}
+        <select name="ps_channel">{% for key, text in post_channels.items() %}<option value="{{ key }}" {% if e.channel == key %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      </label>
+      <label>順序{{ info("候補(承認済み・この投稿先が投稿予定・未投稿)から、どの作品を選ぶか。ランダムが既定です。古い順・新しい順は、登録日時です。") }}
+        <select name="ps_order">{% for key, text in post_orders.items() %}<option value="{{ key }}" {% if e.order == key %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      </label>
+      <label>区分{{ info("投稿してよい区分の上限です。「sfwだけ」が既定で、「suggestiveまで」ならsfwとsuggestive、「explicitまで」なら3区分とも対象にします。人が承認した区分で判断します。") }}
+        <select name="ps_rating">{% for key, text in post_ratings.items() %}<option value="{{ key }}" {% if e.rating == key %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+      </label>
+      <label class="checkbox-label ps-posted-label">
+        <input type="hidden" name="ps_posted" value="{{ '1' if e.include_posted else '0' }}">
+        <input type="checkbox" class="ps-posted" {% if e.include_posted %}checked{% endif %} {% if e.order != 'random' %}disabled{% endif %}>
+        投稿済みも候補に含める{{ info("順序がランダムのときだけ使えます。その投稿先へ、すでに投稿した作品も候補に含めて、ランダムに選びます(同じ実行の中では、同じ作品を続けて選びません)。失敗した作品は含めません。") }}
+      </label>
       <button type="button" class="btn-ghost-inline ps-remove">削除</button>
       {% if next_text %}<span class="hint ps-next">次の予定: {{ next_text }}</span>{% endif %}
     </div>
@@ -289,7 +304,7 @@
       {% for e in settings.post_schedule.entries %}{{ ps_row(e, post_schedule_next.get(e.id)) }}{% endfor %}
       <p class="hint" id="ps-empty" {% if settings.post_schedule.entries %}hidden{% endif %}>投稿の予定はまだありません。「＋予定を追加」で登録できます。</p>
     </div>
-    <template id="ps-template">{{ ps_row({'id': '', 'days': [0, 2, 4], 'time': '21:00', 'jitter': 30, 'count': 1}, None) }}</template>
+    <template id="ps-template">{{ ps_row({'id': '', 'days': [0, 2, 4], 'time': '21:00', 'jitter': 30, 'count': 1, 'channel': 'fanvue', 'order': 'random', 'rating': 'sfw', 'include_posted': false}, None) }}</template>
     <button type="button" id="ps-add" class="btn-ghost-inline">＋ 予定を追加</button>
     <p class="hint">
       例: 「月・水・金・土の 21:00、上下30分のランダム幅」と「火・水・土・日の 8:00、上下90分のランダム幅」を、両方登録できます。
@@ -701,10 +716,15 @@
   // 予約中の投稿の一覧(取り消し・いますぐ実行)
   const spList = document.getElementById("sp-list");
   const SP_STATUS = { running: "実行中", done: "投稿済み", failed: "失敗", cancelled: "取り消し" };
+  const spAllButton = document.getElementById("sp-all");
+  let spShowAll = false;
   async function loadScheduledPosts() {
     try {
-      const res = await fetch("/api/scheduled-posts");
+      const res = await fetch(`/api/scheduled-posts${spShowAll ? "?all=1" : ""}`);
       const data = await res.json();
+      // 既定は、予約中と、直近1週間に終わった数件だけ。「すべて見る」で、古いものも含めて全件
+      spAllButton.hidden = !spShowAll && data.more === 0;
+      spAllButton.textContent = spShowAll ? "直近だけ表示" : `すべて見る（ほか${data.more}件）`;
       if (!data.posts.length) { spList.innerHTML = '<p class="hint">予約中の投稿は、ありません。</p>'; return; }
       spList.replaceChildren(...data.posts.map((p) => {
         const row = document.createElement("div");
@@ -742,6 +762,7 @@
     }
   }
   document.getElementById("sp-refresh").addEventListener("click", loadScheduledPosts);
+  spAllButton.addEventListener("click", () => { spShowAll = !spShowAll; loadScheduledPosts(); });
   loadScheduledPosts();
   setInterval(() => { if (!document.hidden && !document.getElementById("sec-post").hidden) loadScheduledPosts(); }, 20000);
 
@@ -817,8 +838,16 @@
     const days = Array.from(row.querySelectorAll(".ps-day input:checked")).map((c) => c.dataset.day);
     row.querySelector('input[name="ps_days"]').value = days.join(",");
   }
+  function syncPsPosted(row) {
+    const random = row.querySelector('select[name="ps_order"]').value === "random";
+    const box = row.querySelector(".ps-posted");
+    box.disabled = !random;
+    if (!random) box.checked = false;
+    row.querySelector('input[name="ps_posted"]').value = box.checked ? "1" : "0";
+  }
   psList.addEventListener("change", (e) => {
     if (e.target.closest(".ps-day")) syncPsDays(e.target.closest(".ps-row"));
+    if (e.target.matches('select[name="ps_order"], .ps-posted')) syncPsPosted(e.target.closest(".ps-row"));
   });
   psList.addEventListener("click", (e) => {
     if (e.target.classList.contains("ps-remove")) {
@@ -831,9 +860,10 @@
     psList.insertBefore(fragment, psEmpty);
     const rows = psList.querySelectorAll(".ps-row");
     syncPsDays(rows[rows.length - 1]);
+    syncPsPosted(rows[rows.length - 1]);
     psEmpty.hidden = true;
   });
-  psList.querySelectorAll(".ps-row").forEach(syncPsDays);
+  psList.querySelectorAll(".ps-row").forEach((row) => { syncPsDays(row); syncPsPosted(row); });
 
   // タブ切り替え(全セクションは同一フォーム内にあり、非表示でも保存時に送信される)
   const tabButtons = document.querySelectorAll(".settings-nav button");
